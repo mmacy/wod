@@ -13,18 +13,16 @@ Emerald City Athletics — Shoreline / Ballinger Village.
 > scan side-by-side. If anyone at ECA or SugarWOD would prefer it taken
 > down, open an issue here and I'll do that.
 
-![WOD Viewer — Grid view showing Mon–Fri with track and day filters](assets/screenshot.png)
+![A week of workouts in seven columns, with today highlighted](assets/screenshot.png)
 
 ## Features
 
-- Whole-week view with each track laid out side-by-side.
-- Grid and Rows layouts; preference persists in `localStorage`.
-- Track filters (HYROX is off by default — re-enable it any time).
-- Day filters Mon–Sun.
-- Per-workout copy button (plain text, friendly for texting) and a
-  "Copy week" button that exports Markdown — handy for pasting into
-  Claude / Gemini / ChatGPT to talk about the week.
-- Keyboard: `←` / `→` switch weeks, `t` jumps to today.
+- Phones and small tablets show one day at a time, starting with today. Tap another day to switch.
+- Wider screens show the whole week, with today highlighted.
+- Track filters persist in `localStorage`. HYROX is off by default.
+- **Copy** copies one workout as plain text. **Copy week** copies the visible tracks for the whole week as Markdown.
+- Light and dark themes follow the system setting.
+- Keyboard: `←` / `→` switch weeks, `t` returns to today.
 
 ## How it runs
 
@@ -125,7 +123,7 @@ week window (default `--before 2 --after 4`).
 app.py                              # local dev server + SugarWOD proxy
 scripts/fetch_wod.py                # builds the multi-week snapshot
 templates/index.html                # shell page (shared by both modes)
-static/style.css                    # dark, responsive theme
+static/style.css                    # responsive light and dark themes
 static/app.js                       # render + snapshot-first w/ API fallback
 .github/workflows/deploy-pages.yml  # daily Pages build & deploy
 ```
