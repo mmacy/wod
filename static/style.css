@@ -8,8 +8,6 @@
   --rule: #d5d9dc;
   --fitness: #00713a;
   --performance: #1256c4;
-  --hyrox: #b53a00;
-  --other: #7a35b0;
   --gutter: 16px;
 }
 
@@ -21,8 +19,6 @@
     --rule: #41474b;
     --fitness: #62cf8c;
     --performance: #86b6ff;
-    --hyrox: #ff9c66;
-    --other: #cd9cf5;
   }
 }
 
@@ -148,13 +144,12 @@ button {
   justify-content: space-between;
   gap: 12px;
 }
-.workout h3 { font-size: 20px; font-weight: 600; line-height: 1.25; }
+.day h3 { font-size: 20px; font-weight: 600; line-height: 1.25; }
+.note { grid-column: 1 / -1; }
 .workout .text-btn { flex: none; margin: -8px 0; }
 
 .t-fitness { --track: var(--fitness); }
 .t-performance { --track: var(--performance); }
-.t-hyrox { --track: var(--hyrox); }
-.t-other { --track: var(--other); }
 .workout h3 span { color: var(--track); }
 
 .part { margin-top: 8px; }
@@ -215,7 +210,7 @@ button {
     border-color: var(--ink);
     color: var(--ground);
   }
-  .workout h3 { font-size: 18px; }
+  .day h3 { font-size: 18px; }
 }
 
 @media (min-width: 1240px) {
