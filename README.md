@@ -19,8 +19,8 @@ Emerald City Athletics — Shoreline / Ballinger Village.
 
 - Phones and small tablets show one day at a time, starting with today. Tap another day to switch.
 - Wider screens show the whole week, with today highlighted.
-- Track filters persist in `localStorage`. HYROX is off by default.
-- **Copy** copies one workout as plain text. **Copy week** copies the visible tracks for the whole week as Markdown.
+- Shows the Fitness and Performance tracks. HYROX is left out. Other posts, such as holiday hours and closures, appear as plain notes on their day. Your track choices persist in `localStorage`.
+- **Copy** copies one workout as plain text. **Copy week** copies the visible tracks and notes for the whole week as Markdown.
 - Light and dark themes follow the system setting.
 - Keyboard: `←` / `→` switch weeks, `t` returns to today.
 

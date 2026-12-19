@@ -2,7 +2,9 @@
 // - Reads the baked snapshot (data/wod.json), or /api/week when there is none.
 // - Small screens show one day, picked from the day strip. Wide screens show
 //   the whole week. CSS does the switching; both use the same markup.
-// - Track choices persist in localStorage (HYROX is off by default).
+// - Fitness and Performance are the only tracks. HYROX is left out. Anything else
+//   the gym posts (holiday hours, closures, one-off events) shows as a note.
+// - Track choices persist in localStorage.
 // - Keyboard: left and right arrows change weeks, t returns to today.
 
 const weekEl = document.getElementById("week");
@@ -21,25 +23,15 @@ const MONTHS = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-// Known tracks in display order. Others are appended alphabetically.
 const TRACK_NAMES = new Map([
   ["fitness", "Fitness"],
   ["performance", "Performance"],
-  ["hyrox", "HYROX"],
 ]);
-// Tracks that are off the first time we see them.
-const DEFAULT_OFF_TRACKS = new Set(["hyrox"]);
-
-// Gym-side typos that would otherwise show up as separate tracks.
-const TRACK_ALIASES = new Map([
-  ["perforamance", "performance"],
-  ["perfomance",   "performance"],
-  ["preformance",  "performance"],
-  ["fitnes",       "fitness"],
-]);
+// Titles are typed by hand ("Firness", "Perrformance"), so a word counts as a
+// track name when it is within this many single-letter edits of it.
+const MAX_TYPO_EDITS = 2;
 
 const ENABLED_KEY = "wod.enabledTracks.v1";
-const KNOWN_KEY = "wod.knownTracks.v1";
 
 const SNAPSHOT_URL = "data/wod.json";
 const LIVE_API = "api/week";
@@ -49,9 +41,7 @@ let currentStart = mondayOf(new Date());
 let selectedDay = weekdayIndex(new Date()); // 0 = Monday
 let payload = null;
 let snapshotPromise = null;
-const trackLabels = new Map(TRACK_NAMES);
-const knownTracks = loadSet(KNOWN_KEY);
-const enabledTracks = loadSet(ENABLED_KEY);
+const enabledTracks = loadEnabledTracks();
 
 // ---------- dates ----------
 
@@ -88,60 +78,61 @@ function formatStamp(iso) {
 
 // ---------- tracks ----------
 
-function loadSet(key) {
+function loadEnabledTracks() {
+  const all = [...TRACK_NAMES.keys()];
   try {
-    return new Set(JSON.parse(localStorage.getItem(key)) || []);
-  } catch { return new Set(); }
+    const saved = JSON.parse(localStorage.getItem(ENABLED_KEY));
+    return new Set(saved ? all.filter((key) => saved.includes(key)) : all);
+  } catch { return new Set(all); }
 }
 
-function saveSet(key, set) {
-  try { localStorage.setItem(key, JSON.stringify([...set])); } catch {}
+function saveEnabledTracks() {
+  try {
+    localStorage.setItem(ENABLED_KEY, JSON.stringify([...enabledTracks]));
+  } catch {}
 }
 
-// "Fitness + Performance" -> [{ key: "fitness", ... }, { key: "performance", ... }]
-function tracksIn(title) {
-  return String(title || "")
-    .split(/\s*[+&/,]\s*|\s+and\s+/i)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((label) => {
-      const raw = label.toLowerCase();
-      return { key: TRACK_ALIASES.get(raw) || raw, label };
-    });
-}
-
-function trackClass(key) {
-  return TRACK_NAMES.has(key) ? `t-${key}` : "t-other";
-}
-
-function rememberTracks() {
-  for (const day of payload.days) {
-    for (const w of day.workouts) {
-      for (const { key, label } of tracksIn(w.title)) {
-        if (!trackLabels.has(key)) trackLabels.set(key, label);
-        if (knownTracks.has(key)) continue;
-        knownTracks.add(key);
-        if (!DEFAULT_OFF_TRACKS.has(key)) enabledTracks.add(key);
-      }
+// Levenshtein distance between two words.
+function editDistance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(
+        row[j] + 1,
+        next[j - 1] + 1,
+        row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
     }
+    row = next;
   }
-  saveSet(KNOWN_KEY, knownTracks);
-  saveSet(ENABLED_KEY, enabledTracks);
+  return row[b.length];
+}
+
+// "Fitness + Perforamance" -> ["fitness", "performance"]; "HYROX" -> []
+function tracksIn(title) {
+  const words = String(title || "").toLowerCase().match(/[a-z]+/g) || [];
+  return [...TRACK_NAMES.keys()].filter((key) =>
+    words.some((word) => editDistance(word, key) <= MAX_TYPO_EDITS));
+}
+
+// HYROX posts stay hidden unless they change the class schedule.
+function isNote(workout) {
+  if (tracksIn(workout.title).length) return false;
+  const words = String(workout.title || "").toLowerCase().match(/[a-z]+/g) || [];
+  return !words.some((word) => editDistance(word, "hyrox") <= 1) ||
+    /\b(class(es)?|closed|cancel)/i.test(`${workout.title} ${workout.description}`);
 }
 
 function isVisible(workout) {
-  const tracks = tracksIn(workout.title);
-  return tracks.length === 0 || tracks.some((t) => enabledTracks.has(t.key));
+  return tracksIn(workout.title).some((key) => enabledTracks.has(key));
 }
 
 // ---------- workout text ----------
 
-// Corrects known track typos; any other title is shown as the gym wrote it.
 function workoutTitle(workout) {
-  const tracks = tracksIn(workout.title);
-  return tracks.length && tracks.every((t) => TRACK_NAMES.has(t.key))
-    ? tracks.map((t) => TRACK_NAMES.get(t.key)).join(" + ")
-    : workout.title || "Workout";
+  return tracksIn(workout.title).map((key) => TRACK_NAMES.get(key)).join(" + ") ||
+    (workout.title || "").trim() || "Note";
 }
 
 // Tidies stray spaces, tabs, and repeated blank lines. Words are untouched.
@@ -204,7 +195,10 @@ function weekForCopy() {
     `# Emerald City Athletics, Ballinger Village: ${formatRange(currentStart)}, ${year}`,
   ];
   for (const day of payload.days) {
-    const workouts = day.workouts.filter(isVisible);
+    const workouts = [
+      ...day.workouts.filter(isNote),
+      ...day.workouts.filter(isVisible),
+    ];
     if (!workouts.length) continue;
     lines.push("", `## ${day.weekdayFull}, ${day.monthDay}`);
     for (const w of workouts) {
@@ -223,26 +217,16 @@ function el(tag, className, text) {
   return node;
 }
 
-function renderTracks() {
-  const order = [...TRACK_NAMES.keys()];
-  const rank = (key) => (order.includes(key) ? order.indexOf(key) : order.length);
-  const keys = [...knownTracks].sort(
-    (a, b) => rank(a) - rank(b) || a.localeCompare(b),
-  );
-  tracksEl.replaceChildren(...keys.map((key) => {
-    const label = el("label", `track ${trackClass(key)}`);
-    const input = el("input");
-    input.type = "checkbox";
-    input.checked = enabledTracks.has(key);
+function wireTracks() {
+  for (const input of tracksEl.querySelectorAll("input")) {
+    input.checked = enabledTracks.has(input.value);
     input.addEventListener("change", () => {
-      if (input.checked) enabledTracks.add(key);
-      else enabledTracks.delete(key);
-      saveSet(ENABLED_KEY, enabledTracks);
+      if (input.checked) enabledTracks.add(input.value);
+      else enabledTracks.delete(input.value);
+      saveEnabledTracks();
       if (payload) renderWeek();
     });
-    label.append(input, trackLabels.get(key) || key);
-    return label;
-  }));
+  }
 }
 
 function renderWorkout(workout, day) {
@@ -250,27 +234,34 @@ function renderWorkout(workout, day) {
 
   const head = el("div", "workout-head");
   const title = el("h3");
-  const name = workoutTitle(workout);
   // Each track name gets its own marker color.
-  for (const part of name.split(/( \+ )/)) {
-    if (part === " + ") title.append(part);
-    else title.append(el("span", trackClass(part.toLowerCase()), part));
-  }
+  tracksIn(workout.title).forEach((key, i) => {
+    if (i) title.append(" + ");
+    title.append(el("span", `t-${key}`, TRACK_NAMES.get(key)));
+  });
   const copyBtn = el("button", "text-btn", "Copy");
   copyBtn.type = "button";
-  copyBtn.setAttribute("aria-label", `Copy ${name}, ${day.weekdayFull}`);
+  copyBtn.setAttribute("aria-label", `Copy ${workoutTitle(workout)}, ${day.weekdayFull}`);
   wireCopy(copyBtn, () => workoutForCopy(workout, day));
   head.append(title, copyBtn);
-  item.append(head);
+  item.append(head, ...renderText(workout));
+  return item;
+}
 
-  for (const block of workoutText(workout).split("\n\n")) {
+function renderNote(note) {
+  const item = el("section", "note");
+  item.append(el("h3", "", workoutTitle(note)), ...renderText(note));
+  return item;
+}
+
+function renderText(workout) {
+  return workoutText(workout).split("\n\n").map((block) => {
     const part = el("div", "part");
     for (const line of block.split("\n")) {
       part.append(el("div", PART_HEADING.test(line) ? "line lead" : "line", line));
     }
-    item.append(part);
-  }
-  return item;
+    return part;
+  });
 }
 
 function dayFailed(day) {
@@ -280,7 +271,11 @@ function dayFailed(day) {
 function emptyDayText(day) {
   if (dayFailed(day)) return "Didn\u2019t load. Try again later.";
   if (!day.workouts.length) return "No workout posted.";
-  return `Only ${day.workouts.map(workoutTitle).join(" and ")} posted.`;
+  const hidden = day.workouts
+    .filter((w) => tracksIn(w.title).length)
+    .map(workoutTitle);
+  if (!hidden.length) return "No Fitness or Performance posted.";
+  return `Only ${hidden.join(" and ")} posted.`;
 }
 
 function renderDay(day, index) {
@@ -288,16 +283,20 @@ function renderDay(day, index) {
   const dayNumber = String(Number(day.date.slice(8)));
   const label = isToday ? "Today" : day.weekday;
   const workouts = day.workouts.filter(isVisible);
+  const notes = day.workouts.filter(isNote);
+  // A day with only a note needs no "nothing posted" line.
+  const noteOnly = notes.length > 0 && day.workouts.every((w) => !tracksIn(w.title).length);
 
   const card = el("article", "day");
   card.classList.toggle("today", isToday);
   card.append(el("h2", "", `${label} ${dayNumber}`));
+  card.append(...notes.map(renderNote));
   if (workouts.length) card.append(...workouts.map((w) => renderWorkout(w, day)));
-  else card.append(el("p", "empty", emptyDayText(day)));
+  else if (!noteOnly) card.append(el("p", "empty", emptyDayText(day)));
 
   const btn = el("button", "day-btn");
   btn.type = "button";
-  btn.classList.toggle("none", workouts.length === 0);
+  btn.classList.toggle("none", workouts.length + notes.length === 0);
   btn.setAttribute("aria-label", `${day.weekdayFull}, ${day.monthDay}`);
   if (isToday) btn.setAttribute("aria-current", "date");
   btn.append(el("span", "", label), el("b", "", dayNumber));
@@ -332,7 +331,7 @@ function renderWeek() {
 
   const all = payload.days.flatMap((d) => d.workouts);
   const failed = (payload.errors || []).length > 0;
-  copyWeekBtn.hidden = !all.some(isVisible);
+  copyWeekBtn.hidden = !all.some((w) => isVisible(w) || isNote(w));
 
   if (payload.days.length === 0) showMessage("Workouts didn\u2019t load. Try again later.");
   else if (!all.length && !failed) showMessage("No workouts posted for this week.");
@@ -409,8 +408,6 @@ async function loadWeek() {
   }
 
   payload = loaded;
-  rememberTracks();
-  renderTracks();
   renderWeek();
 }
 
@@ -431,6 +428,7 @@ prevBtn.addEventListener("click", () => changeWeek(-1));
 nextBtn.addEventListener("click", () => changeWeek(1));
 todayBtn.addEventListener("click", goToday);
 wireCopy(copyWeekBtn, weekForCopy);
+wireTracks();
 
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
